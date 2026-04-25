@@ -37,6 +37,9 @@ public class MaintenanceRecord {
     @Enumerated(EnumType.STRING)
     private MaintenanceStatus status = MaintenanceStatus.SCHEDULED;
     
+    @Enumerated(EnumType.STRING)
+    private Device.DeviceStatus previousDeviceStatus;
+    
     private LocalDateTime createdAt;
     
     private LocalDateTime updatedAt;

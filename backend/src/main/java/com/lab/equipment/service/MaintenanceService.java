@@ -70,6 +70,14 @@ public class MaintenanceService {
     
     @Transactional
     public MaintenanceRecord create(MaintenanceRecord record, Long deviceId) {
+        if (record.getScheduledDate() == null) {
+            throw new RuntimeException("计划时间不能为空");
+        }
+        
+        if (record.getScheduledDate().isBefore(LocalDateTime.now())) {
+            throw new RuntimeException("计划时间必须在当前时间之后");
+        }
+        
         Device device = deviceRepository.findById(deviceId)
                 .orElseThrow(() -> new RuntimeException("设备不存在"));
         
@@ -85,6 +93,9 @@ public class MaintenanceService {
                 .orElseThrow(() -> new RuntimeException("维修记录不存在"));
         
         if (updated.getScheduledDate() != null) {
+            if (updated.getScheduledDate().isBefore(LocalDateTime.now())) {
+                throw new RuntimeException("计划时间必须在当前时间之后");
+            }
             record.setScheduledDate(updated.getScheduledDate());
         }
         if (updated.getType() != null) {
@@ -112,11 +123,12 @@ public class MaintenanceService {
         User performedBy = userRepository.findById(performedById)
                 .orElseThrow(() -> new RuntimeException("执行人不存在"));
         
+        Device device = record.getDevice();
+        record.setPreviousDeviceStatus(device.getStatus());
         record.setStatus(MaintenanceStatus.IN_PROGRESS);
         record.setPerformedBy(performedBy);
         record.setActualDate(LocalDateTime.now());
         
-        Device device = record.getDevice();
         device.setStatus(Device.DeviceStatus.MAINTENANCE);
         deviceRepository.save(device);
         
@@ -142,7 +154,8 @@ public class MaintenanceService {
         
         Device device = record.getDevice();
         device.setLastMaintenanceDate(LocalDateTime.now());
-        device.setStatus(Device.DeviceStatus.AVAILABLE);
+        device.setStatus(record.getPreviousDeviceStatus() != null ? 
+                record.getPreviousDeviceStatus() : Device.DeviceStatus.AVAILABLE);
         deviceRepository.save(device);
         
         return maintenanceRecordRepository.save(record);
@@ -153,17 +166,20 @@ public class MaintenanceService {
         MaintenanceRecord record = maintenanceRecordRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("维修记录不存在"));
         
-        if (record.getStatus() != MaintenanceStatus.SCHEDULED && 
-            record.getStatus() != MaintenanceStatus.IN_PROGRESS) {
+        MaintenanceStatus oldStatus = record.getStatus();
+        
+        if (oldStatus != MaintenanceStatus.SCHEDULED && 
+            oldStatus != MaintenanceStatus.IN_PROGRESS) {
             throw new RuntimeException("该维修计划状态不允许取消");
         }
         
         record.setStatus(MaintenanceStatus.CANCELLED);
         record.setNotes(reason);
         
-        if (record.getStatus() == MaintenanceStatus.IN_PROGRESS) {
+        if (oldStatus == MaintenanceStatus.IN_PROGRESS) {
             Device device = record.getDevice();
-            device.setStatus(Device.DeviceStatus.AVAILABLE);
+            device.setStatus(record.getPreviousDeviceStatus() != null ? 
+                    record.getPreviousDeviceStatus() : Device.DeviceStatus.AVAILABLE);
             deviceRepository.save(device);
         }
         
@@ -180,6 +196,10 @@ public class MaintenanceService {
                 .findByScheduledDateBetweenAndStatus(start, end, MaintenanceStatus.SCHEDULED);
         
         for (MaintenanceRecord record : upcoming) {
+            if (record.getScheduledDate().isBefore(LocalDateTime.now())) {
+                continue;
+            }
+            
             Device device = record.getDevice();
             User responsiblePerson = device.getResponsiblePerson();
             
