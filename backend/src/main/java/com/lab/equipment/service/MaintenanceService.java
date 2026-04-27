@@ -9,6 +9,9 @@ import com.lab.equipment.entity.User;
 import com.lab.equipment.repository.DeviceRepository;
 import com.lab.equipment.repository.MaintenanceRecordRepository;
 import com.lab.equipment.repository.UserRepository;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -18,10 +21,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Optional;
+import java.time.YearMonth;
+import java.util.*;
 
 @Service
 public class MaintenanceService {
@@ -37,6 +41,47 @@ public class MaintenanceService {
     
     @Autowired
     private NotificationService notificationService;
+    
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class MaintenanceCostSummary {
+        private Long deviceId;
+        private String deviceName;
+        private String deviceCode;
+        private Long totalRecords;
+        private Long completedRecords;
+        private Long routineCount;
+        private Long preventiveCount;
+        private Long correctiveCount;
+        private Long emergencyCount;
+        private BigDecimal totalCost;
+        private BigDecimal avgCost;
+    }
+    
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class MonthlyCostData {
+        private int year;
+        private int month;
+        private Long recordCount;
+        private BigDecimal totalCost;
+    }
+    
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class CostAnalysisReport {
+        private String period;
+        private BigDecimal totalCost;
+        private Long totalRecords;
+        private BigDecimal avgCostPerRecord;
+        private Map<String, Long> typeDistribution;
+        private Map<String, BigDecimal> typeCostDistribution;
+        private List<MonthlyCostData> monthlyTrend;
+        private List<MaintenanceCostSummary> topDevicesByCost;
+    }
     
     public Page<MaintenanceRecord> findAll(Pageable pageable, Long deviceId, 
                                              MaintenanceStatus status, MaintenanceType type) {
@@ -66,6 +111,12 @@ public class MaintenanceService {
     
     public List<MaintenanceRecord> findByDeviceId(Long deviceId) {
         return maintenanceRecordRepository.findByDeviceId(deviceId);
+    }
+    
+    public List<MaintenanceRecord> getMaintenanceHistory(Long deviceId) {
+        List<MaintenanceRecord> records = maintenanceRecordRepository.findByDeviceId(deviceId);
+        records.sort(Comparator.comparing(MaintenanceRecord::getScheduledDate).reversed());
+        return records;
     }
     
     @Transactional
@@ -184,6 +235,174 @@ public class MaintenanceService {
         }
         
         return maintenanceRecordRepository.save(record);
+    }
+    
+    public MaintenanceCostSummary getDeviceCostSummary(Long deviceId) {
+        List<MaintenanceRecord> records = getMaintenanceHistory(deviceId);
+        
+        MaintenanceCostSummary summary = new MaintenanceCostSummary();
+        if (records.isEmpty()) {
+            Device device = deviceRepository.findById(deviceId).orElse(null);
+            if (device != null) {
+                summary.setDeviceId(deviceId);
+                summary.setDeviceName(device.getName());
+                summary.setDeviceCode(device.getDeviceCode());
+            }
+            summary.setTotalRecords(0L);
+            summary.setCompletedRecords(0L);
+            summary.setTotalCost(BigDecimal.ZERO);
+            summary.setAvgCost(BigDecimal.ZERO);
+            return summary;
+        }
+        
+        Device device = records.get(0).getDevice();
+        summary.setDeviceId(deviceId);
+        summary.setDeviceName(device.getName());
+        summary.setDeviceCode(device.getDeviceCode());
+        
+        summary.setTotalRecords((long) records.size());
+        
+        long completedCount = records.stream()
+                .filter(r -> r.getStatus() == MaintenanceStatus.COMPLETED)
+                .count();
+        summary.setCompletedRecords(completedCount);
+        
+        summary.setRoutineCount(countByType(records, MaintenanceType.ROUTINE));
+        summary.setPreventiveCount(countByType(records, MaintenanceType.PREVENTIVE));
+        summary.setCorrectiveCount(countByType(records, MaintenanceType.CORRECTIVE));
+        summary.setEmergencyCount(countByType(records, MaintenanceType.EMERGENCY));
+        
+        BigDecimal totalCost = records.stream()
+                .filter(r -> r.getStatus() == MaintenanceStatus.COMPLETED && r.getCost() != null)
+                .map(MaintenanceRecord::getCost)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        summary.setTotalCost(totalCost);
+        
+        if (completedCount > 0) {
+            summary.setAvgCost(totalCost.divide(BigDecimal.valueOf(completedCount), 2, RoundingMode.HALF_UP));
+        } else {
+            summary.setAvgCost(BigDecimal.ZERO);
+        }
+        
+        return summary;
+    }
+    
+    private long countByType(List<MaintenanceRecord> records, MaintenanceType type) {
+        return records.stream()
+                .filter(r -> r.getType() == type)
+                .count();
+    }
+    
+    public CostAnalysisReport generateCostAnalysisReport(int year, Integer month) {
+        CostAnalysisReport report = new CostAnalysisReport();
+        
+        LocalDateTime startDate;
+        LocalDateTime endDate;
+        String period;
+        
+        if (month != null) {
+            YearMonth ym = YearMonth.of(year, month);
+            startDate = ym.atDay(1).atStartOfDay();
+            endDate = ym.atEndOfMonth().atTime(23, 59, 59);
+            period = year + "年" + month + "月";
+        } else {
+            startDate = LocalDate.of(year, 1, 1).atStartOfDay();
+            endDate = LocalDate.of(year, 12, 31).atTime(23, 59, 59);
+            period = year + "年度";
+        }
+        
+        report.setPeriod(period);
+        
+        List<MaintenanceRecord> completedRecords = maintenanceRecordRepository.findAll(
+                (root, query, cb) -> {
+                    Specification<MaintenanceRecord> spec = Specification.where(
+                            (r, q, c) -> c.equal(r.get("status"), MaintenanceStatus.COMPLETED)
+                    ).and((r, q, c) -> c.between(r.get("actualDate"), startDate, endDate));
+                    return spec.toPredicate(root, query, cb);
+                }
+        );
+        
+        report.setTotalRecords((long) completedRecords.size());
+        
+        BigDecimal totalCost = completedRecords.stream()
+                .filter(r -> r.getCost() != null)
+                .map(MaintenanceRecord::getCost)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        report.setTotalCost(totalCost);
+        
+        if (!completedRecords.isEmpty()) {
+            report.setAvgCostPerRecord(totalCost.divide(
+                    BigDecimal.valueOf(completedRecords.size()), 2, RoundingMode.HALF_UP));
+        } else {
+            report.setAvgCostPerRecord(BigDecimal.ZERO);
+        }
+        
+        Map<String, Long> typeDistribution = new LinkedHashMap<>();
+        Map<String, BigDecimal> typeCostDistribution = new LinkedHashMap<>();
+        
+        for (MaintenanceType type : MaintenanceType.values()) {
+            long count = completedRecords.stream()
+                    .filter(r -> r.getType() == type)
+                    .count();
+            if (count > 0) {
+                typeDistribution.put(type.name(), count);
+                
+                BigDecimal cost = completedRecords.stream()
+                        .filter(r -> r.getType() == type && r.getCost() != null)
+                        .map(MaintenanceRecord::getCost)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                typeCostDistribution.put(type.name(), cost);
+            }
+        }
+        report.setTypeDistribution(typeDistribution);
+        report.setTypeCostDistribution(typeCostDistribution);
+        
+        List<MonthlyCostData> monthlyTrend = new ArrayList<>();
+        if (month == null) {
+            for (int m = 1; m <= 12; m++) {
+                YearMonth ym = YearMonth.of(year, m);
+                LocalDateTime monthStart = ym.atDay(1).atStartOfDay();
+                LocalDateTime monthEnd = ym.atEndOfMonth().atTime(23, 59, 59);
+                
+                long count = completedRecords.stream()
+                        .filter(r -> r.getActualDate() != null &&
+                                !r.getActualDate().isBefore(monthStart) &&
+                                !r.getActualDate().isAfter(monthEnd))
+                        .count();
+                
+                BigDecimal cost = completedRecords.stream()
+                        .filter(r -> r.getActualDate() != null &&
+                                !r.getActualDate().isBefore(monthStart) &&
+                                !r.getActualDate().isAfter(monthEnd) &&
+                                r.getCost() != null)
+                        .map(MaintenanceRecord::getCost)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                
+                if (count > 0 || cost.compareTo(BigDecimal.ZERO) > 0) {
+                    monthlyTrend.add(new MonthlyCostData(year, m, count, cost));
+                }
+            }
+        }
+        report.setMonthlyTrend(monthlyTrend);
+        
+        Map<Long, List<MaintenanceRecord>> deviceRecordsMap = new LinkedHashMap<>();
+        for (MaintenanceRecord record : completedRecords) {
+            if (record.getDevice() != null) {
+                deviceRecordsMap.computeIfAbsent(record.getDevice().getId(), 
+                        k -> new ArrayList<>()).add(record);
+            }
+        }
+        
+        List<MaintenanceCostSummary> deviceSummaries = new ArrayList<>();
+        for (Map.Entry<Long, List<MaintenanceRecord>> entry : deviceRecordsMap.entrySet()) {
+            MaintenanceCostSummary summary = getDeviceCostSummary(entry.getKey());
+            deviceSummaries.add(summary);
+        }
+        
+        deviceSummaries.sort((a, b) -> b.getTotalCost().compareTo(a.getTotalCost()));
+        report.setTopDevicesByCost(deviceSummaries.subList(0, Math.min(10, deviceSummaries.size())));
+        
+        return report;
     }
     
     @Scheduled(cron = "0 0 8 * * ?")

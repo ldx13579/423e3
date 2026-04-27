@@ -6,6 +6,8 @@ import com.lab.equipment.entity.MaintenanceRecord.MaintenanceStatus;
 import com.lab.equipment.entity.MaintenanceRecord.MaintenanceType;
 import com.lab.equipment.entity.User;
 import com.lab.equipment.service.MaintenanceService;
+import com.lab.equipment.service.MaintenanceService.CostAnalysisReport;
+import com.lab.equipment.service.MaintenanceService.MaintenanceCostSummary;
 import com.lab.equipment.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -19,6 +21,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 @Tag(name = "维修保养", description = "设备维修保养管理相关接口")
@@ -57,8 +60,31 @@ public class MaintenanceController {
     @Operation(summary = "查询设备的维修保养历史")
     @GetMapping("/device/{deviceId}")
     public Result<List<MaintenanceRecord>> getByDeviceId(@PathVariable Long deviceId) {
-        List<MaintenanceRecord> records = maintenanceService.findByDeviceId(deviceId);
+        List<MaintenanceRecord> records = maintenanceService.getMaintenanceHistory(deviceId);
         return Result.success(records);
+    }
+    
+    @Operation(summary = "获取设备的维护成本统计")
+    @GetMapping("/device/{deviceId}/cost-summary")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('MANAGER')")
+    public Result<MaintenanceCostSummary> getDeviceCostSummary(@PathVariable Long deviceId) {
+        MaintenanceCostSummary summary = maintenanceService.getDeviceCostSummary(deviceId);
+        return Result.success(summary);
+    }
+    
+    @Operation(summary = "生成维护成本分析报告")
+    @GetMapping("/cost-analysis-report")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('MANAGER')")
+    public Result<CostAnalysisReport> generateCostAnalysisReport(
+            @RequestParam(required = false) Integer year,
+            @RequestParam(required = false) Integer month) {
+        
+        if (year == null) {
+            year = LocalDate.now().getYear();
+        }
+        
+        CostAnalysisReport report = maintenanceService.generateCostAnalysisReport(year, month);
+        return Result.success(report);
     }
     
     @Operation(summary = "创建维修保养计划")

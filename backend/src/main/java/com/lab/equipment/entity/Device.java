@@ -1,6 +1,6 @@
 package com.lab.equipment.entity;
 
-import jakarta.persistence.*;
+import javax.persistence.*;
 import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -30,6 +30,9 @@ public class Device {
     @Enumerated(EnumType.STRING)
     private DeviceStatus status = DeviceStatus.AVAILABLE;
     
+    @Enumerated(EnumType.STRING)
+    private DeviceLifecycleStatus lifecycleStatus = DeviceLifecycleStatus.NEW;
+    
     private String category;
     
     private LocalDateTime purchaseDate;
@@ -43,6 +46,8 @@ public class Device {
     private Integer maxUsageHours;
     
     private Integer totalUsageMinutes = 0;
+    
+    private Integer maxContinuousUsageMinutes = 480;
     
     private LocalDateTime lastMaintenanceDate;
     
@@ -66,11 +71,38 @@ public class Device {
     }
     
     public enum DeviceStatus {
-        AVAILABLE,
-        IN_USE,
-        RESERVED,
-        MAINTENANCE,
-        BORROWED,
-        DAMAGED
+        AVAILABLE("可用"),
+        IN_USE("使用中"),
+        RESERVED("已预约"),
+        MAINTENANCE("维修中"),
+        BORROWED("已借出"),
+        DAMAGED("损坏");
+        
+        private final String description;
+        
+        DeviceStatus(String description) {
+            this.description = description;
+        }
+        
+        public String getDescription() {
+            return description;
+        }
+    }
+    
+    public enum DeviceLifecycleStatus {
+        NEW("新购"),
+        IN_USE("在用"),
+        IDLE("闲置"),
+        SCRAPPED("报废");
+        
+        private final String description;
+        
+        DeviceLifecycleStatus(String description) {
+            this.description = description;
+        }
+        
+        public String getDescription() {
+            return description;
+        }
     }
 }

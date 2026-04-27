@@ -5,6 +5,7 @@ import com.lab.equipment.entity.UsageRecord;
 import com.lab.equipment.entity.UsageRecord.UsageStatus;
 import com.lab.equipment.entity.User;
 import com.lab.equipment.service.UsageRecordService;
+import com.lab.equipment.service.UsageRecordService.UsageTimeInfo;
 import com.lab.equipment.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -18,6 +19,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 @Tag(name = "使用登记", description = "设备使用登记相关接口")
 @RestController
@@ -70,6 +72,25 @@ public class UsageRecordController {
         return usageRecordService.findActiveUsageByDeviceId(deviceId)
                 .map(Result::success)
                 .orElse(Result.success(null));
+    }
+    
+    @Operation(summary = "获取使用记录的时长信息")
+    @GetMapping("/{id}/time-info")
+    public Result<UsageTimeInfo> getUsageTimeInfo(@PathVariable Long id) {
+        try {
+            UsageTimeInfo info = usageRecordService.getUsageTimeInfo(id);
+            return Result.success(info);
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage());
+        }
+    }
+    
+    @Operation(summary = "获取所有活跃使用的时长信息")
+    @GetMapping("/active/time-info")
+    @PreAuthorize("hasRole('ADMIN') or hasRole('MANAGER')")
+    public Result<List<UsageTimeInfo>> getActiveUsagesTimeInfo() {
+        List<UsageTimeInfo> infos = usageRecordService.getActiveUsagesInfo();
+        return Result.success(infos);
     }
     
     @Operation(summary = "设备签到")

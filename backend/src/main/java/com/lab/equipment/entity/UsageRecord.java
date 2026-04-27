@@ -1,6 +1,6 @@
 package com.lab.equipment.entity;
 
-import jakarta.persistence.*;
+import javax.persistence.*;
 import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -40,6 +40,10 @@ public class UsageRecord {
     @Enumerated(EnumType.STRING)
     private UsageStatus status = UsageStatus.IN_PROGRESS;
     
+    private Integer warningLevel = 0;
+    
+    private LocalDateTime lastWarningTime;
+    
     private LocalDateTime createdAt;
     
     private LocalDateTime updatedAt;
@@ -58,5 +62,22 @@ public class UsageRecord {
     public enum UsageStatus {
         IN_PROGRESS,
         COMPLETED
+    }
+    
+    public enum WarningLevel {
+        NONE(0),
+        FIRST_WARNING(1),
+        SECOND_WARNING(2),
+        URGENT(3);
+        
+        private final int level;
+        
+        WarningLevel(int level) {
+            this.level = level;
+        }
+        
+        public int getLevel() {
+            return level;
+        }
     }
 }

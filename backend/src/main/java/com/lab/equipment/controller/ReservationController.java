@@ -5,6 +5,8 @@ import com.lab.equipment.entity.Reservation;
 import com.lab.equipment.entity.Reservation.ReservationStatus;
 import com.lab.equipment.entity.User;
 import com.lab.equipment.service.ReservationService;
+import com.lab.equipment.service.ReservationService.ConflictCheckResult;
+import com.lab.equipment.service.ReservationService.DaySchedule;
 import com.lab.equipment.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -16,6 +18,10 @@ import org.springframework.data.domain.Sort;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Map;
 
 @Tag(name = "预约管理", description = "设备预约审批相关接口")
 @RestController
@@ -60,6 +66,45 @@ public class ReservationController {
                     return Result.<Reservation>error(403, "无权限访问");
                 })
                 .orElse(Result.error("预约不存在"));
+    }
+    
+    @Operation(summary = "检查预约时间冲突")
+    @GetMapping("/check-conflict")
+    public Result<ConflictCheckResult> checkConflict(
+            @RequestParam Long deviceId,
+            @RequestParam LocalDateTime startTime,
+            @RequestParam LocalDateTime endTime,
+            @RequestParam(required = false) Long excludeReservationId) {
+        
+        ConflictCheckResult result = reservationService.checkConflict(
+                deviceId, startTime, endTime, excludeReservationId);
+        return Result.success(result);
+    }
+    
+    @Operation(summary = "获取设备某日的预约时段分布")
+    @GetMapping("/device/{deviceId}/day-schedule")
+    public Result<DaySchedule> getDaySchedule(
+            @PathVariable Long deviceId,
+            @RequestParam LocalDate date) {
+        
+        DaySchedule schedule = reservationService.getDeviceDaySchedule(deviceId, date);
+        return Result.success(schedule);
+    }
+    
+    @Operation(summary = "获取设备多日的可用时段概览")
+    @GetMapping("/device/{deviceId}/availability-overview")
+    public Result<Map<String, Object>> getAvailabilityOverview(
+            @PathVariable Long deviceId,
+            @RequestParam(required = false) LocalDate startDate,
+            @RequestParam(defaultValue = "7") int days) {
+        
+        if (startDate == null) {
+            startDate = LocalDate.now();
+        }
+        
+        Map<String, Object> result = reservationService.getDeviceAvailabilityOverview(
+                deviceId, startDate, days);
+        return Result.success(result);
     }
     
     @Operation(summary = "创建预约")
@@ -141,8 +186,8 @@ public class ReservationController {
     @lombok.Data
     public static class CreateReservationRequest {
         private Long deviceId;
-        private java.time.LocalDateTime startTime;
-        private java.time.LocalDateTime endTime;
+        private LocalDateTime startTime;
+        private LocalDateTime endTime;
         private String purpose;
     }
     
