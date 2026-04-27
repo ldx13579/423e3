@@ -31,6 +31,14 @@ public class UsageRecord {
     
     private Integer usageMinutes;
     
+    private Integer reservationMinutes;
+    
+    private Integer overtimeMinutes;
+    
+    private Boolean isOvertime = false;
+    
+    private Boolean isLocked = false;
+    
     private String consumablesUsed;
     
     private BigDecimal consumablesCost = BigDecimal.ZERO;

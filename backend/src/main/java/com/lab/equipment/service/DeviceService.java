@@ -88,13 +88,25 @@ public class DeviceService {
             throw new RuntimeException("设备编号已存在");
         }
         
-        if (device.getId() == null) {
+        boolean isNew = device.getId() == null;
+        DeviceLifecycleStatus originalLifecycle = null;
+        
+        if (isNew) {
             if (device.getLifecycleStatus() == null) {
                 device.setLifecycleStatus(DeviceLifecycleStatus.NEW);
             }
+            originalLifecycle = device.getLifecycleStatus();
         }
         
-        return deviceRepository.save(device);
+        Device saved = deviceRepository.save(device);
+        
+        if (isNew) {
+            createStatusLog(saved, null, saved.getStatus(), 
+                    null, originalLifecycle, 
+                    null, "设备新购入库", "设备初始化");
+        }
+        
+        return saved;
     }
     
     @Transactional

@@ -7,8 +7,11 @@ import com.lab.equipment.entity.Notification.NotificationType;
 import com.lab.equipment.entity.Reservation;
 import com.lab.equipment.entity.Reservation.ReservationStatus;
 import com.lab.equipment.entity.User;
+import com.lab.equipment.entity.UsageRecord;
+import com.lab.equipment.entity.UsageRecord.UsageStatus;
 import com.lab.equipment.repository.DeviceRepository;
 import com.lab.equipment.repository.ReservationRepository;
+import com.lab.equipment.repository.UsageRecordRepository;
 import com.lab.equipment.repository.UserRepository;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -40,6 +43,9 @@ public class ReservationService {
     
     @Autowired
     private NotificationService notificationService;
+    
+    @Autowired
+    private UsageRecordRepository usageRecordRepository;
     
     public Page<Reservation> findAll(Pageable pageable, Long userId, Long deviceId,
                                       ReservationStatus status) {
@@ -95,6 +101,14 @@ public class ReservationService {
         
         if (startTime.isBefore(LocalDateTime.now())) {
             return new ConflictCheckResult(true, Collections.emptyList(), "预约开始时间不能早于当前时间");
+        }
+        
+        if (device.getStatus() == DeviceStatus.IN_USE) {
+            return new ConflictCheckResult(true, Collections.emptyList(), "设备当前正在使用中，无法预约该时段");
+        }
+        
+        if (device.getStatus() == DeviceStatus.BORROWED) {
+            return new ConflictCheckResult(true, Collections.emptyList(), "设备已被借出，无法预约该时段");
         }
         
         Duration duration = Duration.between(startTime, endTime);
@@ -166,6 +180,36 @@ public class ReservationService {
         
         LocalDateTime startOfDay = date.atTime(8, 0);
         LocalDateTime endOfDay = date.atTime(22, 0);
+        LocalDateTime now = LocalDateTime.now();
+        
+        List<TimeSlot> occupiedSlots = new ArrayList<>();
+        
+        Optional<UsageRecord> activeUsage = usageRecordRepository.findByDeviceAndStatus(device, UsageStatus.IN_PROGRESS);
+        if (activeUsage.isPresent()) {
+            UsageRecord usage = activeUsage.get();
+            LocalDateTime usageStart = usage.getCheckInTime();
+            LocalDateTime usageEnd = now;
+            
+            if (usageStart.isBefore(endOfDay) && usageEnd.isAfter(startOfDay)) {
+                TimeSlot slot = new TimeSlot();
+                slot.setStartTime(usageStart.isAfter(startOfDay) ? usageStart : startOfDay);
+                slot.setEndTime(usageEnd.isBefore(endOfDay) ? usageEnd : endOfDay);
+                slot.setStatus("IN_USE");
+                slot.setUser(usage.getUser() != null ? usage.getUser().getName() : null);
+                slot.setReservationId(null);
+                occupiedSlots.add(slot);
+            }
+        }
+        
+        if (device.getStatus() == DeviceStatus.BORROWED) {
+            TimeSlot slot = new TimeSlot();
+            slot.setStartTime(startOfDay);
+            slot.setEndTime(endOfDay);
+            slot.setStatus("BORROWED");
+            slot.setUser(null);
+            slot.setReservationId(null);
+            occupiedSlots.add(slot);
+        }
         
         List<ReservationStatus> activeStatuses = Arrays.asList(
                 ReservationStatus.PENDING,
@@ -175,9 +219,6 @@ public class ReservationService {
         List<Reservation> reservations = reservationRepository.findOverlappingReservations(
                 device, startOfDay, endOfDay, activeStatuses);
         
-        reservations.sort(Comparator.comparing(Reservation::getStartTime));
-        
-        List<TimeSlot> occupiedSlots = new ArrayList<>();
         for (Reservation r : reservations) {
             TimeSlot slot = new TimeSlot();
             slot.setStartTime(r.getStartTime());
@@ -187,6 +228,8 @@ public class ReservationService {
             slot.setReservationId(r.getId());
             occupiedSlots.add(slot);
         }
+        
+        occupiedSlots.sort(Comparator.comparing(TimeSlot::getStartTime));
         
         List<TimeSlot> availableSlots = new ArrayList<>();
         LocalDateTime currentTime = startOfDay;
@@ -199,7 +242,9 @@ public class ReservationService {
                 available.setStatus("AVAILABLE");
                 availableSlots.add(available);
             }
-            currentTime = occupied.getEndTime();
+            if (currentTime.isBefore(occupied.getEndTime())) {
+                currentTime = occupied.getEndTime();
+            }
         }
         
         if (currentTime.isBefore(endOfDay)) {
